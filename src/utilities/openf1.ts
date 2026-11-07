@@ -10,6 +10,10 @@ async function openf1<T>(path: string, retries = 3, revalidate = REVALIDATE): Pr
     await new Promise((r) => setTimeout(r, Math.max(retryAfter, 1) * 1000))
     return openf1<T>(path, retries - 1, revalidate)
   }
+  if (res.status === 401) {
+    // OpenF1 закрывает весь бесплатный API, пока идёт live-сессия
+    throw new Error('OpenF1 недоступен: идёт live-сессия, повторите импорт после её окончания')
+  }
   if (!res.ok) {
     throw new Error(`OpenF1 ${path} -> ${res.status}`)
   }
