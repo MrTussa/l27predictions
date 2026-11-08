@@ -95,18 +95,16 @@ export async function getStartingGrid(
   raceSessionKey: number | null,
   qualifyingSessionKey?: number | null,
 ): Promise<GridRow[]> {
-  if (raceSessionKey != null) {
-    const grid = await openf1<GridRow>(
-      `/starting_grid?session_key=${raceSessionKey}`,
-      3,
-      REVALIDATE_LIVE,
-    )
+  // OpenF1 публикует решётку (уже со штрафами) под ключом квалификации, раньше — под ключом гонки
+  for (const key of [raceSessionKey, qualifyingSessionKey]) {
+    if (key == null) continue
+    const grid = await openf1<GridRow>(`/starting_grid?session_key=${key}`, 3, REVALIDATE_LIVE)
     if (grid.length > 0) return byPosition(grid)
   }
 
   if (qualifyingSessionKey == null) return []
 
-  // Фолбэк если стартовой решетки нет
+  // Фолбэк если стартовой решетки нет (без учёта штрафов)
   const quali = (await getRawSessionResult(qualifyingSessionKey)).filter((r) => !r.dsq)
   const ordered = [...byPosition(quali), ...quali.filter((r) => !hasPosition(r))]
   return ordered.map((r, i) => ({
