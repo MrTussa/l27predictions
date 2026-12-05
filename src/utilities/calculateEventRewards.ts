@@ -94,7 +94,8 @@ export async function calculateEventRewards(payload: Payload, eventId: string): 
       }
     }
 
-    return { response, userId: normalizeID(response.user), correctAnswersCount, reward }
+    const delta = reward - (response.reward ?? 0)
+    return { response, userId: normalizeID(response.user), correctAnswersCount, reward, delta }
   })
 
   const writes: Promise<unknown>[] = graded.map((g) =>
@@ -105,7 +106,7 @@ export async function calculateEventRewards(payload: Payload, eventId: string): 
     }),
   )
 
-  const rewarded = graded.filter((g) => g.reward > 0 && g.userId)
+  const rewarded = graded.filter((g) => g.delta !== 0 && g.userId)
   const userIds = rewarded.map((g) => g.userId as string)
 
   if (rewarded.length > 0 && event.rewardType === 'points') {
@@ -124,16 +125,14 @@ export async function calculateEventRewards(payload: Payload, eventId: string): 
           payload.update({
             collection: 'season-stats',
             id: stat.id,
-            // Очки событий копятся отдельно: totalPoints — только гонки, его пересчитывают
-            // после каждого ввода результатов, и прибавка в нём затёрлась бы
             data: {
-              seasonPredictionPoints: (stat.seasonPredictionPoints || 0) + g.reward,
+              seasonPredictionPoints: (stat.seasonPredictionPoints || 0) + g.delta,
               totalPointsWithSeasonPrediction:
-                (stat.totalPoints || 0) + (stat.seasonPredictionPoints || 0) + g.reward,
+                (stat.totalPoints || 0) + (stat.seasonPredictionPoints || 0) + g.delta,
             },
           }),
         )
-      } else {
+      } else if (g.delta > 0) {
         writes.push(
           payload.create({
             collection: 'season-stats',
@@ -141,8 +140,8 @@ export async function calculateEventRewards(payload: Payload, eventId: string): 
               user: g.userId as string,
               season,
               totalPoints: 0,
-              totalPointsWithSeasonPrediction: g.reward,
-              seasonPredictionPoints: g.reward,
+              totalPointsWithSeasonPrediction: g.delta,
+              seasonPredictionPoints: g.delta,
               predictionsCount: 0,
               perfectPredictions: 0,
               currentStreak: 0,
@@ -170,7 +169,7 @@ export async function calculateEventRewards(payload: Payload, eventId: string): 
         payload.update({
           collection: 'users',
           id: g.userId as string,
-          data: { pitCoins: (user.pitCoins || 0) + g.reward },
+          data: { pitCoins: Math.max(0, (user.pitCoins || 0) + g.delta) },
         }),
       )
     }
