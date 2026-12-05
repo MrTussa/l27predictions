@@ -6,7 +6,6 @@ import { notFound, redirect } from 'next/navigation'
 import { EventForm } from './_components/EventForm'
 import { EventHeader } from './_components/EventHeader'
 
-
 type Props = {
   params: Promise<{
     eventId: string
@@ -49,7 +48,7 @@ export default async function EventDetailPage({ params }: Props) {
 
   const [existingResponse, drivers, teams] = await Promise.all([
     getUserEventResponse(user.id, eventId),
-    getDrivers({ activeOnly: true, sort: 'name' }),
+    getDrivers({ season: event.season ?? undefined, activeOnly: true, sort: 'name' }),
     getTeams({ activeOnly: true }),
   ])
 
