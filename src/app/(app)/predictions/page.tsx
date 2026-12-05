@@ -34,15 +34,13 @@ const STATUS_LABEL = {
   upcoming: 'Прогнозы скоро откроются',
 } as const
 
-// ?race= → открытая гонка → последняя по дате
 function pickRace(races: RaceListItem[], requestedId?: string): RaceListItem {
-  const lastByDate = races.reduce((latest, race) =>
-    new Date(race.raceDate) > new Date(latest.raceDate) ? race : latest,
-  )
+  const byDate = races.toSorted((a, b) => Date.parse(a.raceDate) - Date.parse(b.raceDate))
   return (
     races.find((race) => race.id === requestedId) ??
     races.findLast((race) => canMakePrediction(race)) ??
-    lastByDate
+    byDate.find((race) => getRaceStatus(race) === 'upcoming') ??
+    byDate[byDate.length - 1]
   )
 }
 
