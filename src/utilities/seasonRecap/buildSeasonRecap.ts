@@ -3,6 +3,7 @@ import { formatDecimal, plural } from '@/utilities/plural'
 import type {
   DriverTally,
   PositionSpec,
+  RaceRatingValue,
   RecapDriver,
   RecapInput,
   RecapMoment,
@@ -14,10 +15,12 @@ import type {
 } from './types'
 
 /** Поднять при изменении расчётов или промпта — тексты перегенерируются */
-export const RECAP_VERSION = 3
+export const RECAP_VERSION = 4
 
 const MAX_MOMENTS = 5
-/** Точное попадание считается «против толпы», если так поставили не больше 25% игроков */
+const DROP_MIN_PLACES = 3
+const MOMENT_MAX_SHARE = 50
+const CROWD_MIN_VOTES = 3
 const CONTRARIAN_MAX_SHARE = 0.25
 const CONTRARIAN_MIN_PREDICTIONS = 4
 
@@ -33,10 +36,54 @@ export const toRace = ({ id, name, round, trackSVGPath }: RecapRaceInput): Recap
 
 type PlayedRace = { race: RecapRaceInput; picks: RecapPick[] | null; points: number | null }
 
-/**
- * Собирает итоги сезона игрока. Очки считаются тем же calculatePoints, что и таблица лидеров,
- * поэтому место и сумма совпадают с лидербордом.
- */
+type Tally = { picks: number; podiums: number; exact: number }
+type PlayerTally = {
+  drivers: Map<string, Tally>
+  predictions: number
+  zeroRaces: number
+  perfect: number
+}
+
+function chooseFavorite(known: DriverTally[]): DriverTally | null {
+  return (
+    [...known].sort(
+      (a, b) =>
+        b.picks - a.picks ||
+        b.podiums - a.podiums ||
+        b.exact - a.exact ||
+        a.driver.name.localeCompare(b.driver.name),
+    )[0] ?? null
+  )
+}
+
+function chooseNemesis(known: DriverTally[], favoriteId: string | undefined) {
+  return (
+    known
+      .filter((tally) => tally.driver.id !== favoriteId)
+      .map((tally) => ({ ...tally, misses: tally.picks - tally.podiums }))
+      .filter((tally) => tally.misses >= 2)
+      .sort((a, b) => b.misses - a.misses || b.picks - a.picks)[0] ?? null
+  )
+}
+
+function rankAll(totals: Map<string, number>): Map<string, number> {
+  const sorted = [...totals.values()].sort((a, b) => b - a)
+  const firstIndex = new Map<number, number>()
+  sorted.forEach((total, i) => {
+    if (!firstIndex.has(total)) firstIndex.set(total, i)
+  })
+  return new Map([...totals].map(([id, total]) => [id, (firstIndex.get(total) ?? 0) + 1]))
+}
+
+function crowdRating(votes: RecapRaceInput['votes']): RaceRatingValue | null {
+  if (!votes) return null
+  const entries = Object.entries(votes) as [RaceRatingValue, number][]
+  const total = entries.reduce((sum, [, count]) => sum + count, 0)
+  const max = Math.max(...entries.map(([, count]) => count))
+  const leaders = entries.filter(([, count]) => count === max)
+  return total >= CROWD_MIN_VOTES && leaders.length === 1 ? leaders[0][0] : null
+}
+
 export function buildSeasonRecap(input: RecapInput): SeasonRecap {
   const me = input.user.id
   const driverName = (id: string) => input.drivers[id]?.shortName ?? '???'
@@ -45,6 +92,11 @@ export function buildSeasonRecap(input: RecapInput): SeasonRecap {
       .sort((a, b) => a.position - b.position)
       .map((pick) => driverName(pick.driver))
       .join(', ')
+
+  const knownTallies = (tallies: Map<string, Tally>): DriverTally[] =>
+    [...tallies.entries()]
+      .filter(([id]) => input.drivers[id])
+      .map(([id, tally]) => ({ driver: input.drivers[id] as RecapDriver, ...tally }))
 
   const races = [...input.races].sort((a, b) => a.round - b.round)
   const completed = races.filter((race) => race.results.length > 0)
@@ -56,7 +108,6 @@ export function buildSeasonRecap(input: RecapInput): SeasonRecap {
     predictionsByRace.set(prediction.race, list)
   }
 
-  // Игроки — все, у кого есть прогноз в сезоне (как в season-stats)
   const cumulative = new Map<string, number>(input.predictions.map((p) => [p.user, 0]))
   const slotCounts = new Map<string, Map<string, number>>()
   const raceAverage = new Map<string, number>()
@@ -64,38 +115,85 @@ export function buildSeasonRecap(input: RecapInput): SeasonRecap {
   const rankHistory: { race: RecapRaceInput; rank: number }[] = []
   let communityPoints = 0
   let communityPredictions = 0
+  // Статистика всех игроков — чтобы понять, какие факты у игрока свои, а какие у всех
+  const players = new Map<string, PlayerTally>()
+  const racePoints = new Map<string, number[]>()
+  const dropShare = new Map<string, number>()
+  let previousRanks: Map<string, number> | null = null
+  let gridPredictions = 0
+  let gridCopies = 0
 
   for (const race of completed) {
     const racePredictions = predictionsByRace.get(race.id) ?? []
+    const actual = new Map(race.results.map((result) => [result.driver, result.position]))
+    const frontRow = new Set(race.grid.filter((slot) => slot.position <= 3).map((s) => s.driver))
+    const pointsList: number[] = []
     let raceTotal = 0
     let mine: PlayedRace | null = null
 
     for (const prediction of racePredictions) {
       const points = calculatePoints(prediction.picks, race.results)
       raceTotal += points
+      pointsList.push(points)
       cumulative.set(prediction.user, (cumulative.get(prediction.user) ?? 0) + points)
       if (prediction.user === me) mine = { race, picks: prediction.picks, points }
+
+      const player = players.get(prediction.user) ?? {
+        drivers: new Map<string, Tally>(),
+        predictions: 0,
+        zeroRaces: 0,
+        perfect: 0,
+      }
+      player.predictions++
+      if (points === 0) player.zeroRaces++
+      if (points === 15) player.perfect++
+      players.set(prediction.user, player)
+
+      if (frontRow.size > 0) {
+        gridPredictions++
+        if (prediction.picks.every((pick) => frontRow.has(pick.driver))) gridCopies++
+      }
 
       for (const pick of prediction.picks) {
         const key = `${race.id}:${pick.position}`
         const slot = slotCounts.get(key) ?? new Map<string, number>()
         slot.set(pick.driver, (slot.get(pick.driver) ?? 0) + 1)
         slotCounts.set(key, slot)
+
+        const tally = player.drivers.get(pick.driver) ?? { picks: 0, podiums: 0, exact: 0 }
+        tally.picks++
+        const actualPosition = actual.get(pick.driver)
+        if (actualPosition !== undefined) tally.podiums++
+        if (actualPosition === pick.position) tally.exact++
+        player.drivers.set(pick.driver, tally)
       }
     }
 
     communityPoints += raceTotal
     communityPredictions += racePredictions.length
     raceAverage.set(race.id, racePredictions.length ? raceTotal / racePredictions.length : 0)
+    racePoints.set(race.id, pointsList)
+
+    const ranks = rankAll(cumulative)
+    if (previousRanks) {
+      let drops = 0
+      for (const [id, rank] of ranks) {
+        if (rank - (previousRanks.get(id) ?? rank) >= DROP_MIN_PLACES) drops++
+      }
+      dropShare.set(race.id, pct(drops, ranks.size))
+    }
+    previousRanks = ranks
 
     // История начинается с первого прогноза игрока: до этого пропуски не считаем
     if (mine || myRaces.length > 0) {
       myRaces.push(mine ?? { race, picks: null, points: null })
-      const myTotal = cumulative.get(me) ?? 0
-      let ahead = 0
-      for (const total of cumulative.values()) if (total > myTotal) ahead++
-      rankHistory.push({ race, rank: ahead + 1 })
+      rankHistory.push({ race, rank: ranks.get(me) ?? 1 })
     }
+  }
+
+  const raceShare = (raceId: string, test: (points: number) => boolean) => {
+    const list = racePoints.get(raceId) ?? []
+    return pct(list.filter(test).length, list.length)
   }
 
   const points = cumulative.get(me) ?? 0
@@ -122,7 +220,6 @@ export function buildSeasonRecap(input: RecapInput): SeasonRecap {
   }
 
   // Разбор каждого выбранного пилота
-  const tallies = new Map<string, { picks: number; podiums: number; exact: number }>()
   const positionStats = [1, 2, 3].map((position) => ({
     position: position as 1 | 2 | 3,
     hits: 0,
@@ -133,6 +230,7 @@ export function buildSeasonRecap(input: RecapInput): SeasonRecap {
   let podiumHits = 0
   let exactHits = 0
   let crowdPicks = 0
+  const loneWolf = { picks: 0, hits: 0 }
   let rarest: { race: RecapRaceInput; driver: string; position: number; share: number } | null =
     null
 
@@ -142,10 +240,6 @@ export function buildSeasonRecap(input: RecapInput): SeasonRecap {
 
     for (const pick of picks) {
       totalPicks++
-      const tally = tallies.get(pick.driver) ?? { picks: 0, podiums: 0, exact: 0 }
-      tally.picks++
-      tallies.set(pick.driver, tally)
-
       const spec = positionStats[pick.position - 1]
       if (spec) spec.attempts++
 
@@ -155,12 +249,13 @@ export function buildSeasonRecap(input: RecapInput): SeasonRecap {
       if (slot && slotCount >= 2 && slotCount === Math.max(...slot.values())) crowdPicks++
 
       const actualPosition = actual.get(pick.driver)
+      const alone = slotCount === 1 && raceSize >= CONTRARIAN_MIN_PREDICTIONS
+      if (alone) loneWolf.picks++
       if (actualPosition === undefined) continue
-      tally.podiums++
+      if (alone) loneWolf.hits++
       podiumHits++
       if (actualPosition !== pick.position) continue
 
-      tally.exact++
       exactHits++
       if (spec) {
         spec.hits++
@@ -173,25 +268,25 @@ export function buildSeasonRecap(input: RecapInput): SeasonRecap {
     }
   }
 
-  const known = [...tallies.entries()]
-    .filter(([id]) => input.drivers[id])
-    .map(([id, tally]) => ({ driver: input.drivers[id] as RecapDriver, ...tally }))
+  const known = knownTallies(players.get(me)?.drivers ?? new Map())
+  const favorite = chooseFavorite(known)
+  const nemesis = chooseNemesis(known, favorite?.driver.id)
 
-  const favorite: DriverTally | null =
-    [...known].sort(
-      (a, b) =>
-        b.picks - a.picks ||
-        b.podiums - a.podiums ||
-        b.exact - a.exact ||
-        a.driver.name.localeCompare(b.driver.name),
-    )[0] ?? null
-
-  const nemesis =
-    known
-      .filter((tally) => tally.driver.id !== favorite?.driver.id)
-      .map((tally) => ({ ...tally, misses: tally.picks - tally.podiums }))
-      .filter((tally) => tally.misses >= 2)
-      .sort((a, b) => b.misses - a.misses || b.picks - a.picks)[0] ?? null
+  const playerPicks = [...players.values()].map((player) => {
+    const theirs = knownTallies(player.drivers)
+    const theirFavorite = chooseFavorite(theirs)
+    return {
+      favorite: theirFavorite?.driver.id,
+      nemesis: chooseNemesis(theirs, theirFavorite?.driver.id)?.driver.id,
+    }
+  })
+  const shareWith = (key: 'favorite' | 'nemesis', driverId: string | undefined) =>
+    driverId
+      ? pct(
+          playerPicks.filter((p) => p[key] === driverId).length,
+          playerPicks.filter((p) => p[key]).length,
+        )
+      : null
 
   const contrarian =
     rarest && rarest.share <= CONTRARIAN_MAX_SHARE && input.drivers[rarest.driver]
@@ -240,7 +335,16 @@ export function buildSeasonRecap(input: RecapInput): SeasonRecap {
     race: RecapRaceInput,
     points: number | null,
     fact: string,
-  ): RecapMoment => ({ id: `${kind}-${race.id}`, kind, race: toRace(race), points, fact })
+    sharedByPct: number,
+  ): RecapMoment => ({
+    id: `${kind}-${race.id}`,
+    kind,
+    race: toRace(race),
+    points,
+    fact,
+    sharedByPct,
+  })
+  const byRarity = (a: RecapMoment, b: RecapMoment) => a.sharedByPct - b.sharedByPct
 
   const zeroMoments = played
     .filter((entry) => entry.points === 0)
@@ -251,8 +355,10 @@ export function buildSeasonRecap(input: RecapInput): SeasonRecap {
         race,
         0,
         `${race.name}: 0 очков. Прогноз: ${listDrivers(picks)}. Подиум: ${listDrivers(race.results)}. Игроки в среднем набрали ${average(race)}.`,
+        raceShare(race.id, (p) => p === 0),
       ),
     )
+    .sort(byRarity)
   const missedMoments = myRaces
     .filter((entry) => !entry.picks)
     .sort(byEmbarrassment)
@@ -262,15 +368,18 @@ export function buildSeasonRecap(input: RecapInput): SeasonRecap {
         race,
         null,
         `${race.name}: прогноз не сделан, а игроки в среднем набрали ${average(race)}.`,
+        pct(cumulative.size - (racePoints.get(race.id)?.length ?? 0), cumulative.size),
       ),
     )
   const moments = [...zeroMoments.slice(0, 3), ...missedMoments.slice(0, 2)]
   const drop: SeasonRecap['bestClimb'] = worstDrop
   const dropRace = drop ? completed.find((race) => race.id === drop.race.id) : undefined
+  // Откат, который пережили многие (общий провал после тура), — не личный момент
   if (
     drop &&
     dropRace &&
-    drop.to - drop.from >= 3 &&
+    drop.to - drop.from >= DROP_MIN_PLACES &&
+    (dropShare.get(dropRace.id) ?? 0) <= MOMENT_MAX_SHARE &&
     !moments.some((m) => m.race.id === dropRace.id)
   ) {
     moments.push(
@@ -279,23 +388,30 @@ export function buildSeasonRecap(input: RecapInput): SeasonRecap {
         dropRace,
         played.find((entry) => entry.race.id === dropRace.id)?.points ?? null,
         `${dropRace.name}: после гонки откат с ${drop.from}-го на ${drop.to}-е место в таблице.`,
+        dropShare.get(dropRace.id) ?? 0,
       ),
     )
   }
   moments.push(...zeroMoments.slice(3), ...missedMoments.slice(2))
   if (moments.length < 2) {
+    const worstShare = (entry: PlayedRace & { points: number }) =>
+      raceShare(entry.race.id, (p) => p <= entry.points)
     const worst = played
       .filter((entry) => entry.points > 0)
-      .sort((a, b) => a.points - b.points || b.race.round - a.race.round)
+      .sort(
+        (a, b) =>
+          worstShare(a) - worstShare(b) || a.points - b.points || b.race.round - a.race.round,
+      )
       .filter((entry) => !moments.some((m) => m.race.id === entry.race.id))
       .slice(0, 2 - moments.length)
-    for (const { race, points: racePoints } of worst) {
+    for (const { race, points: worstPoints } of worst) {
       moments.push(
         moment(
           'worst',
           race,
-          racePoints,
-          `${race.name}: всего ${racePoints} ${plural(racePoints, ['очко', 'очка', 'очков'])} — худшая гонка сезона.`,
+          worstPoints,
+          `${race.name}: всего ${worstPoints} ${plural(worstPoints, ['очко', 'очка', 'очков'])} — худшая гонка сезона.`,
+          raceShare(race.id, (p) => p <= worstPoints),
         ),
       )
     }
@@ -362,7 +478,16 @@ export function buildSeasonRecap(input: RecapInput): SeasonRecap {
       race: toRace(race),
       rating: input.ratings[race.id],
       points: pointsByRace.get(race.id) ?? null,
+      crowd: crowdRating(race.votes),
     }))
+
+  const totals = [...cumulative].map(([id, total]) => total + bonus(id))
+  const above = totals.filter((total) => total > myTotal)
+  const below = totals.filter((total) => total < myTotal)
+  const peers = [...players.values()].filter(
+    (player) => player.predictions >= Math.max(1, Math.ceil(predictions / 2)),
+  )
+  const bestRace = topRaces[0]
 
   return {
     season: input.season,
@@ -389,6 +514,21 @@ export function buildSeasonRecap(input: RecapInput): SeasonRecap {
     topRaces,
     favorite,
     nemesis,
+    shares: {
+      favorite: shareWith('favorite', favorite?.driver.id),
+      nemesis: shareWith('nemesis', nemesis?.driver.id),
+      bestRace: bestRace ? raceShare(bestRace.race.id, (p) => p >= bestRace.points) : null,
+      noZeroRaces:
+        predictions > 0 && zeroRaces === 0
+          ? pct(peers.filter((player) => player.zeroRaces === 0).length, peers.length)
+          : null,
+      perfect:
+        perfect > 0 ? pct(peers.filter((player) => player.perfect > 0).length, peers.length) : null,
+      qualiCopies: gridPredictions > 0 ? pct(gridCopies, gridPredictions) : null,
+    },
+    gapToPlaceAbove: above.length > 0 ? Math.min(...above) - myTotal : null,
+    gapToPlaceBelow: below.length > 0 ? myTotal - Math.max(...below) : null,
+    loneWolf,
     contrarian,
     positions,
     peakRank,

@@ -72,6 +72,8 @@ export type RecapMoment = {
   points: number | null
   /** Факт одной строкой — для промпта и запасного текста */
   fact: string
+  /** Доля игроков с таким же моментом — чтобы тексты не совпадали у всех */
+  sharedByPct: number
 }
 
 export type RadarAxis = { key: string; label: string; value: number }
@@ -113,6 +115,26 @@ export type SeasonRecap = {
   topRaces: { race: RecapRace; points: number }[]
   favorite: DriverTally | null
   nemesis: (DriverTally & { misses: number }) | null
+  /**
+   * Сколько процентов игроков разделяют факт. Общие для всех факты модель упоминает
+   * вскользь, иначе у топа таблицы выходят одинаковые тексты. null — факта нет
+   */
+  shares: {
+    favorite: number | null
+    nemesis: number | null
+    bestRace: number | null
+    /** Среди сопоставимых по числу прогнозов — тоже без гонок с нулём */
+    noZeroRaces: number | null
+    /** Тоже есть идеальный подиум */
+    perfect: number | null
+    /** Доля всех прогнозов сезона, повторивших первую тройку на старте */
+    qualiCopies: number | null
+  }
+  /** Сколько очков не хватило до места выше и какой запас над местом ниже */
+  gapToPlaceAbove: number | null
+  gapToPlaceBelow: number | null
+  /** Выборы, которых на этой позиции не сделал никто другой, и сколько из них попали */
+  loneWolf: { picks: number; hits: number }
   /** Самое редкое точное попадание */
   contrarian: { race: RecapRace; driver: RecapDriver; position: number; sharePct: number } | null
   positions: PositionSpec[]
@@ -138,7 +160,13 @@ export type SeasonRecap = {
   /** Гонки с первого прогноза: очки (null — пропуск), среднее по игрокам и место после гонки */
   timeline: { race: RecapRace; points: number | null; avg: number; rank: number }[]
   /** Оценки завершённых гонок рядом с очками за них */
-  ratings: { race: RecapRace; rating: RaceRatingValue; points: number | null }[]
+  ratings: {
+    race: RecapRace
+    rating: RaceRatingValue
+    points: number | null
+    /** Оценка большинства игроков; null — голосов мало или ничья */
+    crowd: RaceRatingValue | null
+  }[]
   /** Меняется вместе со статистикой — по нему понимаем, что тексты устарели */
   fingerprint: string
 }

@@ -5,8 +5,9 @@
  *   npm run recap:generate -- 2026            все игроки сезона 2026
  *   npm run recap:generate -- 2026 top=50     первые 50 из таблицы
  *   npm run recap:generate -- 2026 force      перезаписать и уже готовые тексты
+ *   npm run recap:generate -- 2026 top=10 force dry   только напечатать, в базу не писать
  *
- * Параметры: сезон (по умолчанию текущий год), top=N, force, concurrency=N (по умолчанию 4).
+ * Параметры: сезон (по умолчанию текущий год), top=N, force, dry, concurrency=N (по умолчанию 4).
  * Без force игроки, у которых тексты уже совпадают с текущей статистикой, пропускаются.
  * Нужны DATABASE_URI (боевая база), PAYLOAD_SECRET и OPENROUTER_API_KEY в .env.
  */
@@ -31,13 +32,21 @@ export async function resolve(specifier, context, next) {
 }`
 register(`data:text/javascript,${encodeURIComponent(hooks)}`)
 
-type Options = { season: number; top: number | null; force: boolean; concurrency: number }
+type Options = {
+  season: number
+  top: number | null
+  force: boolean
+  /** Не сохранять тексты — для подбора промпта */
+  dry: boolean
+  concurrency: number
+}
 
 function parseOptions(argv: string[]): Options {
   const options: Options = {
     season: new Date().getFullYear(),
     top: null,
     force: false,
+    dry: false,
     concurrency: 4,
   }
   for (const arg of argv.map(String)) {
@@ -47,6 +56,7 @@ function parseOptions(argv: string[]): Options {
     else if (key === 'concurrency' && Number.isInteger(number) && number > 0)
       options.concurrency = Math.min(number, 10)
     else if (!key && value === 'force') options.force = true
+    else if (!key && value === 'dry') options.dry = true
     else if (!key && /^\d{4}$/.test(value)) options.season = number
     else throw new Error(`Непонятный параметр «${arg}»`)
   }
@@ -75,7 +85,8 @@ async function main() {
   const { normalizeID } = await import('../src/utilities/normalizeID')
   const { getCommunityRecap, getSeasonRecap, loadSeasonData } =
     await import('../src/utilities/seasonRecap/getSeasonRecap')
-  const { recapModel, requestRecapTexts } = await import('../src/utilities/seasonRecap/aiTexts')
+  const { createUsedTexts, isTitleUsed, recapModel, rememberUsed, requestRecapTexts } =
+    await import('../src/utilities/seasonRecap/aiTexts')
   const { buildFallbackTexts } = await import('../src/utilities/seasonRecap/fallbackTexts')
   const { buildCommunityFallback, requestCommunityTexts } =
     await import('../src/utilities/seasonRecap/communityTexts')
@@ -99,7 +110,8 @@ async function main() {
   console.log(
     `Сезон ${options.season}: ${completed}/${data.races.length} гонок, модель ${model}` +
       (options.top ? `, топ-${options.top}` : `, все ${allStats.length} игроков`) +
-      (options.force ? ', перезапись' : ''),
+      (options.force ? ', перезапись' : '') +
+      (options.dry ? ', без записи в базу' : ''),
   )
   if (completed < data.races.length) {
     console.warn(
@@ -117,8 +129,10 @@ async function main() {
       const result = await withRetries(() =>
         requestCommunityTexts(community, buildCommunityFallback(community), onUsage),
       )
-      await texts.saveCommunityTexts(community, result, model, storedCommunity?.id ?? null)
-      console.log('Номинации сезона: готово')
+      if (!options.dry) {
+        await texts.saveCommunityTexts(community, result, model, storedCommunity?.id ?? null)
+      }
+      console.log(options.dry ? `Номинации сезона: «${result.headline}»` : 'Номинации сезона: готово')
     } catch (error) {
       console.error('Номинации сезона: ошибка —', error instanceof Error ? error.message : error)
     }
@@ -128,6 +142,8 @@ async function main() {
   const rows = options.top ? allStats.slice(0, options.top) : allStats
   const queue = rows.map((row, index) => ({ place: index + 1, userId: normalizeID(row.user) }))
   const width = String(queue.length).length
+  // Занятые прозвища, артефакты и т. п. — следующие игроки получают их как «не повторяй»
+  const used = createUsedTexts()
 
   const worker = async () => {
     for (let item = queue.shift(); item; item = queue.shift()) {
@@ -141,6 +157,7 @@ async function main() {
 
       const stored = await texts.findPersonalTexts(recap.user.id, options.season)
       if (!options.force && stored?.fingerprint === recap.fingerprint) {
+        rememberUsed(used, stored.texts)
         total.skipped++
         console.log(`${tag} ${recap.user.nickname}: уже готово`)
         continue
@@ -148,15 +165,26 @@ async function main() {
 
       let cost = 0
       try {
-        const result = await withRetries(() =>
-          requestRecapTexts(recap, buildFallbackTexts(recap), (usage) => {
-            cost += usage.cost
-            onUsage(usage)
-          }),
-        )
-        await texts.saveRecapTexts(recap, result, model, stored?.id ?? null)
+        const request = () =>
+          withRetries(() =>
+            requestRecapTexts(
+              recap,
+              buildFallbackTexts(recap),
+              (usage) => {
+                cost += usage.cost
+                onUsage(usage)
+              },
+              used,
+            ),
+          )
+        let result = await request()
+        // Прозвище всё равно совпало (параллельный запрос или модель не послушалась) — ещё раз
+        if (isTitleUsed(used, result.title)) result = await request()
+        rememberUsed(used, result)
+        if (!options.dry) await texts.saveRecapTexts(recap, result, model, stored?.id ?? null)
         total.generated++
         console.log(`${tag} ${recap.user.nickname}: «${result.title}» ($${cost.toFixed(4)})`)
+        if (options.dry) console.log(`    ${result.tagline}` + '\n' + `    артефакт: ${result.artifact}`)
       } catch (error) {
         total.failed++
         console.error(
