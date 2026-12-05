@@ -9,8 +9,8 @@ import { revalidateOnChange, revalidateOnDelete } from '@/utilities/cacheTags'
 export const Users: CollectionConfig = {
   slug: 'users',
   hooks: {
-    afterChange: [revalidateOnChange('season-stats', 'predictions')],
-    afterDelete: [revalidateOnDelete('season-stats', 'predictions')],
+    afterChange: [revalidateOnChange('season-stats', 'predictions', 'users')],
+    afterDelete: [revalidateOnDelete('season-stats', 'predictions', 'users')],
   },
   access: {
     admin: ({ req: { user } }) => isAdmin(user),

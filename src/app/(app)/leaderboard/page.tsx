@@ -1,27 +1,42 @@
 import { Heading, Panel } from '@/components/Broadcast'
 import { LeaderboardTable } from '@/components/LeaderboardTable'
 import { PointsEvolutionChart } from '@/components/PointsEvolutionChart'
+import { SeasonSwitcher } from '@/components/SeasonSwitcher'
 import { mergeOpenGraph } from '@/utilities/mergeOpenGraph'
+import { getActiveSeason, getSeasons } from '@/utilities/queries'
 import type { Metadata } from 'next'
 import { cacheLife, cacheTag } from 'next/cache'
 import { RaceRatingsSection } from './_components/RaceRatingsSection'
 import { SeasonPodium } from './_components/SeasonPodium'
 import { getLeaderboardData } from './_lib/getLeaderboardData'
 
-export default async function LeaderboardPage() {
+export default async function LeaderboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ season?: string }>
+}) {
+  const { season: requested } = await searchParams
+  const [activeSeason, seasons] = await Promise.all([getActiveSeason(), getSeasons()])
+  const season = seasons.find((s) => String(s) === requested) ?? activeSeason
+
+  return <LeaderboardView season={season} seasons={seasons} />
+}
+
+async function LeaderboardView({ season, seasons }: { season: number; seasons: number[] }) {
   'use cache'
   cacheTag('season-stats', 'races')
   cacheLife('hours')
 
   const { usersProgress, completedRaces, ratedRaces, seasonPodium, standings } =
-    await getLeaderboardData()
+    await getLeaderboardData(season)
 
   return (
     <div className="px-4 md:px-16 py-6 space-y-6 max-w-450 mx-auto">
       <h1 className="sr-only">Таблица лидеров</h1>
+      <SeasonSwitcher seasons={seasons} current={season} basePath="/leaderboard" />
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="flex flex-col gap-6">
-          <SeasonPodium entries={seasonPodium} />
+          <SeasonPodium entries={seasonPodium} season={season} />
           <RaceRatingsSection races={ratedRaces} />
         </div>
 

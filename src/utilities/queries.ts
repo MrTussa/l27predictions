@@ -8,8 +8,37 @@ import { normalizeID } from './normalizeID'
 
 const payload = await getPayload({ config: configPromise })
 
-// Год считаем при каждом вызове: процесс сервера может пережить Новый год
-const thisYear = () => new Date().getFullYear()
+export async function getActiveSeason(): Promise<number> {
+  'use cache'
+  cacheTag('races')
+  cacheLife('hours')
+  const { docs } = await payload.find({
+    collection: 'races',
+    where: { predictionOpenDate: { less_than_equal: new Date().toISOString() } },
+    sort: '-season',
+    limit: 1,
+    depth: 0,
+    select: { season: true },
+  })
+  return docs[0]?.season ?? new Date().getFullYear()
+}
+
+export async function getSeasons(): Promise<number[]> {
+  'use cache'
+  cacheTag('races')
+  cacheLife('hours')
+  const [active, { docs }] = await Promise.all([
+    getActiveSeason(),
+    payload.find({
+      collection: 'races',
+      depth: 0,
+      pagination: false,
+      select: { season: true },
+    }),
+  ])
+  const seasons = new Set(docs.map((race) => race.season).filter((season) => season <= active))
+  return [...seasons].sort((a, b) => b - a)
+}
 
 const publicUserPopulate = {
   nickname: true,
@@ -28,7 +57,7 @@ export async function getRaces(options?: { year?: number | null; depth?: number 
     collection: 'races',
     where: {
       season: {
-        equals: year ?? thisYear(),
+        equals: year ?? (await getActiveSeason()),
       },
     },
     sort: 'round',
@@ -39,14 +68,13 @@ export async function getRaces(options?: { year?: number | null; depth?: number 
   return races.docs || []
 }
 
-// Лёгкий список для карусели и выбора гонки по умолчанию
 export async function getRaceList(year?: number) {
   'use cache'
   cacheTag('races')
   cacheLife('hours')
   const { docs } = await payload.find({
     collection: 'races',
-    where: { season: { equals: year ?? thisYear() } },
+    where: { season: { equals: year ?? (await getActiveSeason()) } },
     sort: 'round',
     depth: 0,
     pagination: false,
@@ -94,7 +122,6 @@ export async function getUserPredictions(
   options?: { depth?: number; limit?: number; season?: number },
 ) {
   const { depth = 2, limit = 100, season } = options || {}
-  // Без сезона прогнозы разных лет смешиваются, а лимит со временем отрезает свежие
   const raceIds = season ? (await getRaceList(season)).map((race) => race.id) : null
 
   const { docs } = await payload.find({
@@ -227,7 +254,10 @@ export async function getUserSeasonStats(userId: string, year?: number, depth?: 
   const { docs } = await payload.find({
     collection: 'season-stats',
     where: {
-      and: [{ user: { equals: userId } }, { season: { equals: year ?? thisYear() } }],
+      and: [
+        { user: { equals: userId } },
+        { season: { equals: year ?? (await getActiveSeason()) } },
+      ],
     },
     limit: 1,
     depth: depth ?? 1,
@@ -251,7 +281,7 @@ export async function getAllSeasonStats(options?: {
   const { docs } = await payload.find({
     collection: 'season-stats',
     where: {
-      season: { equals: year ?? thisYear() },
+      season: { equals: year ?? (await getActiveSeason()) },
     },
     sort,
     limit,
@@ -268,7 +298,7 @@ export async function countSeasonStats(year?: number) {
   cacheLife('hours')
   const { totalDocs } = await payload.count({
     collection: 'season-stats',
-    where: { season: { equals: year ?? thisYear() } },
+    where: { season: { equals: year ?? (await getActiveSeason()) } },
   })
   return totalDocs
 }
@@ -277,9 +307,9 @@ export async function getUserRank(
   userId: string,
   year?: number,
 ): Promise<{ rank: number | null; total: number }> {
-  const season = year ?? thisYear()
+  const season = year ?? (await getActiveSeason())
   const [stats, total] = await Promise.all([
-    getUserSeasonStats(userId, year),
+    getUserSeasonStats(userId, season),
     countSeasonStats(season),
   ])
   if (!stats) return { rank: null, total }
@@ -421,21 +451,23 @@ export async function getUserEventResponse(userId: string, eventId: string) {
 // USERS
 
 export type ProfileData = {
+  season: number
   userStats: SeasonStat | null
   userRank: number | null
   userPredictions: Omit<Prediction, 'user'>[]
 }
 
-export async function getProfileData(userId: string): Promise<ProfileData> {
-  const currentYear = new Date().getFullYear()
+export async function getProfileData(userId: string, season?: number): Promise<ProfileData> {
+  const year = season ?? (await getActiveSeason())
 
   const [userStats, rankData, userPredictions] = await Promise.all([
-    getUserSeasonStats(userId, currentYear, 1),
-    getUserRank(userId, currentYear),
-    getUserPredictions(userId, { depth: 1, season: currentYear }),
+    getUserSeasonStats(userId, year, 1),
+    getUserRank(userId, year),
+    getUserPredictions(userId, { depth: 1, season: year }),
   ])
 
   return {
+    season: year,
     userStats,
     userRank: rankData.rank,
     userPredictions,
@@ -452,6 +484,23 @@ export type PublicUser = Pick<
   | 'pitCoins'
   | 'equippedNicknameEffect'
 >
+
+export async function getUserNickname(userId: string): Promise<string | null> {
+  'use cache'
+  cacheTag('users')
+  cacheLife('hours')
+  try {
+    const user = await payload.findByID({
+      collection: 'users',
+      id: userId,
+      depth: 0,
+      select: { nickname: true },
+    })
+    return user?.nickname ?? null
+  } catch {
+    return null
+  }
+}
 
 export const getUserPublicProfile = cache(async (userId: string): Promise<PublicUser | null> => {
   try {

@@ -14,8 +14,7 @@ interface UserStatsProps {
 }
 
 export async function UserStats({ user, data, isOwnProfile, timeZone }: UserStatsProps) {
-  const currentYear = new Date().getFullYear()
-  const { userStats, userRank, userPredictions } = data
+  const { season, userStats, userRank, userPredictions } = data
 
   const totalPointsWithSeason = userStats?.totalPointsWithSeasonPrediction || 0
   const seasonPoints = userStats?.seasonPredictionPoints || 0
@@ -69,8 +68,8 @@ export async function UserStats({ user, data, isOwnProfile, timeZone }: UserStat
           <h2 className="text-2xl font-bold uppercase tracking-tight mb-4">Статистика сезона</h2>
           <p className="text-muted-foreground">
             {isOwnProfile
-              ? `Ваши результаты за ${currentYear} год`
-              : `Результаты ${user.nickname} за ${currentYear} год`}{' '}
+              ? `Ваши результаты за ${season} год`
+              : `Результаты ${user.nickname} за ${season} год`}{' '}
             · Всего прогнозов: {userPredictions.length}
           </p>
         </div>
@@ -100,7 +99,7 @@ export async function UserStats({ user, data, isOwnProfile, timeZone }: UserStat
       </div>
 
       <Suspense fallback={null}>
-        <SeasonPredictionBlock userId={user.id} season={currentYear} timeZone={timeZone} />
+        <SeasonPredictionBlock userId={user.id} season={season} timeZone={timeZone} />
       </Suspense>
 
       {chartData.length >= 2 && (

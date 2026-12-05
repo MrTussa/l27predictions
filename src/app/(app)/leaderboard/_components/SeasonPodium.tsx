@@ -8,12 +8,12 @@ import type { PodiumEntry } from '../_lib/getLeaderboardData'
 const STEP = ['h-28 sm:h-36', 'h-20 sm:h-28', 'h-16 sm:h-20']
 const ORDER = ['order-2', 'order-1', 'order-3']
 
-export function SeasonPodium({ entries }: { entries: PodiumEntry[] }) {
+export function SeasonPodium({ entries, season }: { entries: PodiumEntry[]; season: number }) {
   if (entries.length === 0) return null
 
   return (
     <Panel>
-      <Heading index="01" aside={`Сезон ${new Date().getFullYear()} · топ 3`}>
+      <Heading index="01" aside={`Сезон ${season} · топ 3`}>
         Подиум сезона
       </Heading>
 

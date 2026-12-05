@@ -13,6 +13,7 @@ export type CacheTag =
   | 'season-stats'
   | 'predictions'
   | 'broadcast'
+  | 'users'
 
 function expire(tags: CacheTag[]) {
   for (const tag of tags) {

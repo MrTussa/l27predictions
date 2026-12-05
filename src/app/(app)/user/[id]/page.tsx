@@ -1,10 +1,16 @@
 import { Nickname } from '@/components/Nickname'
 import { SeasonRecapBanner } from '@/components/SeasonRecapBanner'
+import { SeasonSwitcher } from '@/components/SeasonSwitcher'
 import { UserStats } from '@/components/UserStats'
 import { getServerSideUser } from '@/utilities/getServerSideUser'
 import { getTimezone } from '@/utilities/getTimezone'
 import { mergeOpenGraph } from '@/utilities/mergeOpenGraph'
-import { getProfileData, getUserPublicProfile } from '@/utilities/queries'
+import {
+  getProfileData,
+  getSeasons,
+  getUserNickname,
+  getUserPublicProfile,
+} from '@/utilities/queries'
 import { IconBrandTelegram, IconCoins } from '@tabler/icons-react'
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
@@ -12,14 +18,22 @@ import { Suspense } from 'react'
 
 type Props = {
   params: Promise<{ id: string }>
+  searchParams: Promise<{ season?: string }>
 }
 
-export default async function UserProfilePage({ params }: Props) {
-  const { id } = await params
+export default async function UserProfilePage({ params, searchParams }: Props) {
+  const [{ id }, { season: requested }, seasons] = await Promise.all([
+    params,
+    searchParams,
+    getSeasons(),
+  ])
 
   const [publicUser, profileData, currentAuth, timeZone] = await Promise.all([
     getUserPublicProfile(id),
-    getProfileData(id),
+    getProfileData(
+      id,
+      seasons.find((s) => String(s) === requested),
+    ),
     getServerSideUser(),
     getTimezone(),
   ])
@@ -61,6 +75,12 @@ export default async function UserProfilePage({ params }: Props) {
         <Suspense fallback={null}>
           <SeasonRecapBanner userId={id} viewer={currentAuth.user} className="py-4" />
         </Suspense>
+        <SeasonSwitcher
+          seasons={seasons}
+          current={profileData.season}
+          basePath={`/user/${id}`}
+          className="py-2"
+        />
         <UserStats
           user={publicUser}
           data={profileData}
@@ -76,15 +96,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params
 
   try {
-    const user = await getUserPublicProfile(id)
-    if (!user) {
+    const nickname = await getUserNickname(id)
+    if (!nickname) {
       return { title: 'Пользователь не найден' }
     }
     return {
-      title: `${user.nickname} — Профиль`,
-      description: `Статистика прогнозов ${user.nickname} в чемпионате Формулы 1`,
+      title: `${nickname} — Профиль`,
+      description: `Статистика прогнозов ${nickname} в чемпионате Формулы 1`,
       openGraph: mergeOpenGraph({
-        title: `${user.nickname} — Профиль`,
+        title: `${nickname} — Профиль`,
         url: `/user/${id}`,
       }),
     }

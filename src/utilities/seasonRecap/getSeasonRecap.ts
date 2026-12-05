@@ -1,6 +1,7 @@
 import type { Driver, SeasonStat } from '@/payload-types'
 import { normalizeID } from '@/utilities/normalizeID'
 import {
+  getActiveSeason,
   getAllSeasonStats,
   getDriversByIds,
   getRaceList,
@@ -152,9 +153,9 @@ export async function getSeasonProgress(season: number): Promise<SeasonProgress>
 
 /** Сезон для итогов: текущий, а пока в нём нет ни одной завершённой гонки — прошлый */
 export async function getRecapSeasonProgress(): Promise<SeasonProgress> {
-  const currentYear = new Date().getFullYear()
-  const current = await getSeasonProgress(currentYear)
-  return current.completed > 0 ? current : getSeasonProgress(currentYear - 1)
+  const active = await getActiveSeason()
+  const current = await getSeasonProgress(active)
+  return current.completed > 0 ? current : getSeasonProgress(active - 1)
 }
 
 export function parseSeason(value: string): number | null {

@@ -1,6 +1,6 @@
 import type { Race } from '@/payload-types'
 import { normalizeID } from '@/utilities/normalizeID'
-import { getAllSeasonStats, getRaceList } from '@/utilities/queries'
+import { getActiveSeason, getAllSeasonStats, getRaceList } from '@/utilities/queries'
 import { isRaceCompleted } from '@/utilities/raceStatus'
 
 export type UserProgress = {
@@ -38,6 +38,7 @@ export type LeaderboardEntry = {
 type RaceListItem = Awaited<ReturnType<typeof getRaceList>>[number]
 
 export type LeaderboardData = {
+  season: number
   usersProgress: UserProgress[]
   completedRaces: Pick<Race, 'id' | 'name' | 'round'>[]
   ratedRaces: RaceListItem[]
@@ -46,7 +47,7 @@ export type LeaderboardData = {
 }
 
 export async function getLeaderboardData(year?: number): Promise<LeaderboardData> {
-  const currentYear = year ?? new Date().getFullYear()
+  const currentYear = year ?? (await getActiveSeason())
 
   const [seasonStats, allRaces] = await Promise.all([
     getAllSeasonStats({ year: currentYear, depth: 1 }),
@@ -139,6 +140,7 @@ export async function getLeaderboardData(year?: number): Promise<LeaderboardData
   })
 
   return {
+    season: currentYear,
     usersProgress,
     completedRaces: completedRaces.map(({ id, name, round }) => ({ id, name, round })),
     ratedRaces,

@@ -8,7 +8,7 @@ import { AccountStats } from './AccountStats'
 export default async function AccountPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string }>
+  searchParams: Promise<{ tab?: string; season?: string }>
 }) {
   const params = await searchParams
   const activeTab = params.tab || 'stats'
@@ -17,7 +17,7 @@ export default async function AccountPage({
     <div>
       {activeTab === 'stats' && (
         <Suspense fallback={<TabSkeleton />}>
-          <AccountStats />
+          <AccountStats season={params.season} />
         </Suspense>
       )}
 
