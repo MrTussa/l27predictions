@@ -1,26 +1,17 @@
 import { isAdmin } from '@/access'
 import { Panel } from '@/components/Broadcast'
+import { RecapEmpty, RecapLocked, RecapWarmup } from '@/components/RecapNotices'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import { getServerSideUser } from '@/utilities/getServerSideUser'
 import { mergeOpenGraph } from '@/utilities/mergeOpenGraph'
-import { plural } from '@/utilities/plural'
-import { getUserPublicProfile } from '@/utilities/queries'
+import { getUserNickname } from '@/utilities/queries'
 import { getSavedRecapTexts } from '@/utilities/seasonRecap/getRecapTexts'
 import { getSeasonRecap, parseSeason } from '@/utilities/seasonRecap/getSeasonRecap'
 import type { SeasonRecap } from '@/utilities/seasonRecap/types'
-import {
-  IconBrandTelegram,
-  IconChevronLeft,
-  IconDownload,
-  IconFlag,
-  IconHourglass,
-  IconMoodEmpty,
-} from '@tabler/icons-react'
+import { IconBrandTelegram, IconChevronLeft, IconDownload } from '@tabler/icons-react'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import type { ReactNode } from 'react'
 import { RecapDashboard } from './_components/RecapDashboard'
 
 type Props = {
@@ -120,101 +111,15 @@ function Licence({ recap }: { recap: SeasonRecap }) {
   )
 }
 
-function RecapNotice({
-  icon,
-  title,
-  children,
-}: {
-  icon: ReactNode
-  title: string
-  children: ReactNode
-}) {
-  return (
-    <div className="px-4 py-12 md:px-16">
-      <Card variant="gray" corners="cut-corner" className="mx-auto max-w-xl">
-        <div className="flex flex-col items-center gap-4 px-6 py-4 text-center">
-          {icon}
-          <h1 className="text-2xl font-bold uppercase leading-snug tracking-wide">{title}</h1>
-          {children}
-        </div>
-      </Card>
-    </div>
-  )
-}
-
-function RecapLocked({ recap }: { recap: SeasonRecap }) {
-  const left = recap.racesTotal - recap.racesCompleted
-  const progress = Math.round((recap.racesCompleted / recap.racesTotal) * 100)
-
-  return (
-    <RecapNotice
-      icon={<IconHourglass className="size-12 text-accent" />}
-      title={`Итоги сезона ${recap.season}`}
-    >
-      <p className="text-muted-foreground">
-        Откроются после финальной гонки. Нейросеть уже точит шутки про прогнозы{' '}
-        <b className="text-foreground">{recap.user.nickname}</b>.
-      </p>
-      <div className="w-full space-y-2">
-        <div className="h-2 w-full bg-muted">
-          <div className="h-full bg-accent" style={{ width: `${progress}%` }} />
-        </div>
-        <div className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-          Прошло {recap.racesCompleted} из {recap.racesTotal} · осталось {left}{' '}
-          {plural(left, ['гонка', 'гонки', 'гонок'])}
-        </div>
-      </div>
-      <Button asChild variant="outline">
-        <Link href="/predictions">К прогнозам</Link>
-      </Button>
-    </RecapNotice>
-  )
-}
-
-function RecapWarmup({ recap, isOwner }: { recap: SeasonRecap; isOwner: boolean }) {
-  return (
-    <RecapNotice
-      icon={<IconFlag className="size-12 text-accent" />}
-      title={
-        isOwner
-          ? 'Твои итоги на разогревочном круге'
-          : `Итоги ${recap.user.nickname} на разогревочном круге`
-      }
-    >
-      <p className="text-muted-foreground">Приходи позже.</p>
-      <Button asChild variant="outline">
-        <Link href={`/recap/${recap.season}`}>Номинации сезона</Link>
-      </Button>
-    </RecapNotice>
-  )
-}
-
-function RecapEmpty({ recap }: { recap: SeasonRecap }) {
-  return (
-    <RecapNotice
-      icon={<IconMoodEmpty className="size-12 text-muted-foreground" />}
-      title={`Итоги сезона ${recap.season}`}
-    >
-      <p className="text-muted-foreground">
-        У <b className="text-foreground">{recap.user.nickname}</b> нет ни одного прогноза на
-        завершённые гонки этого сезона — итоги подводить не из чего.
-      </p>
-      <Button asChild variant="outline">
-        <Link href={`/user/${recap.user.id}`}>В профиль</Link>
-      </Button>
-    </RecapNotice>
-  )
-}
-
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id, season: seasonParam } = await params
   const season = parseSeason(seasonParam)
-  const user = season ? await getUserPublicProfile(id) : null
-  if (!season || !user) return { title: 'Итоги сезона' }
+  const nickname = season ? await getUserNickname(id) : null
+  if (!season || !nickname) return { title: 'Итоги сезона' }
 
   const path = `/user/${id}/recap/${season}`
-  const title = `Итоги сезона ${season} — ${user.nickname}`
-  const description = `Прозвище от нейросети, любимый пилот, главный предатель и суперлицензия ${user.nickname} в чемпионате прогнозов L27`
+  const title = `Итоги сезона ${season} — ${nickname}`
+  const description = `Прозвище, любимый пилот, главный предатель и суперлицензия ${nickname} в чемпионате прогнозов L27`
   return {
     title,
     description,
@@ -223,7 +128,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       description,
       url: path,
       images: [
-        { url: `${path}/licence`, width: 1200, height: 630, alt: `Суперлицензия ${user.nickname}` },
+        { url: `${path}/licence`, width: 1200, height: 630, alt: `Суперлицензия ${nickname}` },
       ],
     }),
   }
