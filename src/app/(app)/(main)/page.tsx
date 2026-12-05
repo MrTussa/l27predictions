@@ -6,6 +6,7 @@ import type { Metadata } from 'next'
 import { Suspense } from 'react'
 import { CurrentRaceCard } from './_components/CurrentRaceCard'
 import { PreviousRaceCard } from './_components/PreviousRaceCard'
+import { SeasonFinishedCard } from './_components/SeasonFinishedCard'
 import { UserInfoCard } from './_components/UserInfoCard'
 import { getHomePageData } from './_lib/getHomePageData'
 
@@ -13,6 +14,7 @@ export default async function HomePage() {
   const [{ user: currentUser }, timeZone] = await Promise.all([getServerSideUser(), getTimezone()])
 
   const {
+    finishedSeason,
     openRace,
     previousRace,
     previousRaceData,
@@ -50,6 +52,12 @@ export default async function HomePage() {
         {openRace && (
           <section className="glow-border glow-border-pulse order-1 md:col-span-2 xl:order-2">
             <CurrentRaceCard race={openRace} votedCount={votedCount} timeZone={timeZone} />
+          </section>
+        )}
+
+        {!openRace && finishedSeason && (
+          <section className="order-1 md:col-span-2 xl:order-2">
+            <SeasonFinishedCard season={finishedSeason} />
           </section>
         )}
 

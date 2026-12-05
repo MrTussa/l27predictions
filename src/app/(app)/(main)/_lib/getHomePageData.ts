@@ -11,6 +11,7 @@ import {
 import { canMakePrediction, isRaceCompleted } from '@/utilities/raceStatus'
 
 export type HomePageData = {
+  finishedSeason: number | null
   openRace: Race | null
   previousRace: Race | null
   previousRaceData: {
@@ -25,7 +26,11 @@ export type HomePageData = {
 
 async function getUserBlock(userId?: string) {
   if (!userId) {
-    return { userSeasonStats: null, userRank: null, totalUsersInLeaderboard: await countSeasonStats() }
+    return {
+      userSeasonStats: null,
+      userRank: null,
+      totalUsersInLeaderboard: await countSeasonStats(),
+    }
   }
   const [userSeasonStats, { rank, total }] = await Promise.all([
     getUserSeasonStats(userId),
@@ -71,7 +76,11 @@ export async function getHomePageData(userId?: string): Promise<HomePageData> {
     previousRaceData = { topDrivers, topPredictors }
   }
 
+  const finishedSeason =
+    races.length > 0 && completedRaces.length === races.length ? races[0].season : null
+
   return {
+    finishedSeason,
     openRace,
     previousRace,
     previousRaceData,
