@@ -91,6 +91,7 @@ async function main() {
   const { buildCommunityFallback, requestCommunityTexts } =
     await import('../src/utilities/seasonRecap/communityTexts')
   const texts = await import('../src/utilities/seasonRecap/getRecapTexts')
+  const { RECAP_MIN_PREDICTIONS } = await import('../src/utilities/seasonRecap/buildSeasonRecap')
 
   const model = recapModel()
   const total = { generated: 0, skipped: 0, failed: 0, input: 0, output: 0, cost: 0 }
@@ -149,9 +150,9 @@ async function main() {
     for (let item = queue.shift(); item; item = queue.shift()) {
       const tag = `[${String(item.place).padStart(width)}/${rows.length}]`
       const recap = await getSeasonRecap(item.userId, options.season, { data, allStats })
-      if (!recap || recap.predictions === 0) {
+      if (!recap || recap.predictions < RECAP_MIN_PREDICTIONS) {
         total.skipped++
-        console.log(`${tag} ${item.userId}: нет прогнозов, пропуск`)
+        console.log(`${tag} ${item.userId}: прогнозов ${recap?.predictions ?? 0}, пропуск`)
         continue
       }
 

@@ -30,6 +30,7 @@ const SYSTEM_PROMPT = `Ты пишешь тексты для шуточных к
   - факт с sharedByPct 50 и выше есть почти у всех — упомяни его максимум один раз и мимоходом, не строй на нём прозвище, слоган, артефакт, значки и слабости;
   - главную шутку, прозвище и артефакт строй на самых редких фактах игрока (маленький sharedByPct, gapToPlaceAbove, loneWolfPicks, rarestCorrectPick, расхождения с оценками большинства);
   - если игрок во всём как большинство — шути именно об этом, но своими словами.
+- Если есть droppedOut — игрок слился из сезона после lastPredictionRace: это его главная черта, обыграй уход в прозвище или слогане и хотя бы в одном значке или слабости.
 - Если в данных есть погода, стартовая решётка или оценки гонок игроком, их можно использовать для шуток.
 
 Поля ответа:
@@ -114,6 +115,12 @@ export function buildPromptFacts(recap: SeasonRecap) {
     seasonPredictionBonus: recap.seasonPredictionPoints || undefined,
     predictions: recap.predictions,
     missedRaces: recap.missed,
+    droppedOut: recap.droppedOut
+      ? {
+          lastPredictionRace: recap.droppedOut.lastRace.name,
+          racesMissedSince: recap.droppedOut.missedSince,
+        }
+      : undefined,
     avgPointsPerRace: recap.avgPoints,
     communityAvgPointsPerRace: recap.communityAvgPoints,
     perfectPodiums: recap.perfect,

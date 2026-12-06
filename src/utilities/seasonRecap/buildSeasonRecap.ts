@@ -15,7 +15,9 @@ import type {
 } from './types'
 
 /** Поднять при изменении расчётов или промпта — тексты перегенерируются */
-export const RECAP_VERSION = 4
+export const RECAP_VERSION = 5
+
+export const RECAP_MIN_PREDICTIONS = 10
 
 const MAX_MOMENTS = 5
 const DROP_MIN_PLACES = 3
@@ -23,6 +25,7 @@ const MOMENT_MAX_SHARE = 50
 const CROWD_MIN_VOTES = 3
 const CONTRARIAN_MAX_SHARE = 0.25
 const CONTRARIAN_MIN_PREDICTIONS = 4
+const DROPOUT_MIN_MISSED = 3
 
 const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0)
 const round1 = (n: number) => Math.round(n * 10) / 10
@@ -209,6 +212,13 @@ export function buildSeasonRecap(input: RecapInput): SeasonRecap {
   )
   const predictions = played.length
   const missed = myRaces.length - predictions
+  // Слился: после последнего прогноза пропустил несколько завершённых гонок подряд
+  const lastPlayed = played.at(-1)
+  const missedSince = lastPlayed ? myRaces.length - 1 - myRaces.indexOf(lastPlayed) : 0
+  const droppedOut =
+    lastPlayed && missedSince >= DROPOUT_MIN_MISSED
+      ? { lastRace: toRace(lastPlayed.race), missedSince }
+      : null
   const zeroRaces = played.filter((entry) => entry.points === 0).length
   const perfect = played.filter((entry) => entry.points === 15).length
 
@@ -501,6 +511,7 @@ export function buildSeasonRecap(input: RecapInput): SeasonRecap {
     seasonPredictionPoints: input.seasonPredictionPoints,
     predictions,
     missed,
+    droppedOut,
     perfect,
     zeroRaces,
     bestStreak,

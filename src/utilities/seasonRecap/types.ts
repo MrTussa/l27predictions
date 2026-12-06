@@ -102,6 +102,8 @@ export type SeasonRecap = {
   predictions: number
   /** Пропущенные гонки после первого прогноза */
   missed: number
+  /** Последний прогноз перед уходом из сезона и сколько гонок пропущено после него */
+  droppedOut: { lastRace: RecapRace; missedSince: number } | null
   perfect: number
   zeroRaces: number
   bestStreak: number

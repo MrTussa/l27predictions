@@ -2,7 +2,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { plural } from '@/utilities/plural'
 import type { SeasonRecap } from '@/utilities/seasonRecap/types'
-import { IconFlag, IconHourglass, IconMoodEmpty } from '@tabler/icons-react'
+import { IconFlag, IconHourglass } from '@tabler/icons-react'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 
@@ -86,15 +86,26 @@ export function RecapWarmup({ recap, isOwner }: { recap: SeasonRecap; isOwner: b
 }
 
 export function RecapEmpty({ recap }: { recap: SeasonRecap }) {
+  const nick = <b className="text-foreground">{recap.user.nickname}</b>
   return (
     <RecapNotice
-      icon={<IconMoodEmpty className="size-12 text-muted-foreground" />}
-      title={`Итоги сезона ${recap.season}`}
+      icon={<IconFlag className="size-12 text-muted-foreground" />}
+      title={recap.predictions === 0 ? `Итоги сезона ${recap.season}` : 'Сошёл с дистанции'}
     >
-      <p className="text-muted-foreground">
-        У <b className="text-foreground">{recap.user.nickname}</b> нет ни одного прогноза на
-        завершённые гонки этого сезона — итоги подводить не из чего.
-      </p>
+      {recap.predictions === 0 ? (
+        <p className="text-muted-foreground">
+          У {nick} нет ни одного прогноза на завершённые гонки этого сезона — итоги подводить не из
+          чего.
+        </p>
+      ) : (
+        <p className="text-muted-foreground">
+          {nick}: {recap.predictions} {plural(recap.predictions, ['прогноз', 'прогноза', 'прогнозов'])}
+          , {recap.points} {plural(recap.points, ['очко', 'очка', 'очков'])}
+          {recap.rank && `, ${recap.rank}-е место`}
+          {recap.droppedOut && ` — пропал после этапа «${recap.droppedOut.lastRace.name}»`}. Стюарды
+          записали DNF: на итоги сезона не хватило круга.
+        </p>
+      )}
       <Button asChild variant="outline">
         <Link href={`/user/${recap.user.id}`}>В профиль</Link>
       </Button>

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { getServerSideUser } from '@/utilities/getServerSideUser'
 import { mergeOpenGraph } from '@/utilities/mergeOpenGraph'
 import { getUserNickname } from '@/utilities/queries'
+import { RECAP_MIN_PREDICTIONS } from '@/utilities/seasonRecap/buildSeasonRecap'
 import { getSavedRecapTexts } from '@/utilities/seasonRecap/getRecapTexts'
 import { getSeasonRecap, parseSeason } from '@/utilities/seasonRecap/getSeasonRecap'
 import type { SeasonRecap } from '@/utilities/seasonRecap/types'
@@ -32,7 +33,7 @@ export default async function SeasonRecapPage({ params }: Props) {
   // До финальной гонки итоги видят только админы — для проверки
   const isPreview = !recap.isSeasonComplete
   if (isPreview && !isAdmin(viewer)) return <RecapLocked recap={recap} />
-  if (recap.predictions === 0) return <RecapEmpty recap={recap} />
+  if (recap.predictions < RECAP_MIN_PREDICTIONS) return <RecapEmpty recap={recap} />
 
   // Тексты пишет скрипт заранее; без них итоги не показываем вовсе
   const texts = await getSavedRecapTexts(recap)

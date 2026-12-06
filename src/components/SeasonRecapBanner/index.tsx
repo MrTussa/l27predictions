@@ -1,6 +1,7 @@
 import { isAdmin } from '@/access'
 import type { User } from '@/payload-types'
 import { getUserSeasonStats } from '@/utilities/queries'
+import { RECAP_MIN_PREDICTIONS } from '@/utilities/seasonRecap/buildSeasonRecap'
 import { findPersonalTexts } from '@/utilities/seasonRecap/getRecapTexts'
 import { getRecapSeasonProgress } from '@/utilities/seasonRecap/getSeasonRecap'
 import { RecapBannerCard } from './RecapBannerCard'
@@ -28,7 +29,7 @@ export async function SeasonRecapBanner({
     getUserSeasonStats(userId, progress.season, 0),
     findPersonalTexts(userId, progress.season),
   ])
-  if (!stats?.predictionsCount) return null
+  if ((stats?.predictionsCount ?? 0) < RECAP_MIN_PREDICTIONS) return null
 
   return (
     <RecapBannerCard
