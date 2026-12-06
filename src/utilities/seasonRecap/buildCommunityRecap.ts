@@ -1,6 +1,6 @@
 import { calculatePoints } from '@/utilities/calculatePoints'
 import { plural } from '@/utilities/plural'
-import { toRace } from './buildSeasonRecap'
+import { RECAP_MIN_PREDICTIONS, toRace } from './buildSeasonRecap'
 import type {
   RecapDriver,
   RecapPick,
@@ -18,6 +18,8 @@ export type CommunityInput = {
   players: Record<string, RecapUser>
   /** Очки за события — входят в общий зачёт, как в таблице лидеров */
   bonusPoints?: Record<string, number>
+  /** Минимум прогнозов для номинаций, по умолчанию — как для личных итогов */
+  minPredictions?: number
 }
 
 export type Nomination = {
@@ -37,7 +39,7 @@ export type RatedRace = {
 }
 
 /** Поднять при изменении расчётов или промпта итогов сезона */
-export const COMMUNITY_VERSION = 1
+export const COMMUNITY_VERSION = 2
 
 export type CommunityRecap = {
   season: number
@@ -116,6 +118,15 @@ export function buildCommunityRecap(input: CommunityInput): CommunityRecap {
   }
   for (const prediction of input.predictions) if (known(prediction.user)) player(prediction.user)
 
+  const completedIds = new Set(completed.map((race) => race.id))
+  const predictionCounts = new Map<string, number>()
+  for (const prediction of input.predictions) {
+    if (completedIds.has(prediction.race))
+      predictionCounts.set(prediction.user, (predictionCounts.get(prediction.user) ?? 0) + 1)
+  }
+  const minPredictions = input.minPredictions ?? RECAP_MIN_PREDICTIONS
+  const nominee = (id: string) => (predictionCounts.get(id) ?? 0) >= minPredictions
+
   const raceAverages: { race: RecapRaceInput; avg: number }[] = []
   let boldest: { user: string; race: RecapRaceInput; pick: RecapPick; share: number } | null = null
   let crowdPoints = 0
@@ -147,7 +158,7 @@ export function buildCommunityRecap(input: CommunityInput): CommunityRecap {
           other.picks.some((p) => p.position === pick.position && p.driver === pick.driver),
         ).length
         const share = same / racePredictions.length
-        if (!boldest || share < boldest.share) {
+        if (nominee(prediction.user) && (!boldest || share < boldest.share)) {
           boldest = { user: prediction.user, race, pick, share }
         }
       }
@@ -176,6 +187,7 @@ export function buildCommunityRecap(input: CommunityInput): CommunityRecap {
   // Номинант — лучший по метрике; при равенстве — по нику, чтобы порядок был стабилен
   const best = (metric: (entry: Player) => number, min = 1) =>
     [...players.entries()]
+      .filter(([id]) => nominee(id))
       .map(([id, entry]) => ({ id, entry, value: metric(entry) }))
       .filter((row) => row.value >= min)
       .sort(

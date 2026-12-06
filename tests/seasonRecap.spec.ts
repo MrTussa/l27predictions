@@ -263,7 +263,7 @@ describe('buildCommunityRecap', () => {
       { id, nickname: `nick_${id}`, chartColor: '#fff', equippedNicknameEffect: null },
     ]),
   )
-  const community = buildCommunityRecap({ ...fullSeason, players })
+  const community = buildCommunityRecap({ ...fullSeason, players, minPredictions: 0 })
   const byKey = (key: string) => community.nominations.find((n) => n.key === key)
 
   it('комментарии к номинациям не теряются после сохранения', () => {
@@ -281,6 +281,11 @@ describe('buildCommunityRecap', () => {
     expect(sanitizeCommunityTexts(JSON.parse(JSON.stringify(texts)), community, fallback)).toEqual(
       texts,
     )
+  })
+
+  it('не номинирует игроков с малым числом прогнозов', () => {
+    // В сезоне 5 гонок: при пороге 10 номинировать некого
+    expect(buildCommunityRecap({ ...fullSeason, players }).nominations).toEqual([])
   })
 
   it('раздаёт номинации по статистике', () => {
